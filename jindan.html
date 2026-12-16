@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수리력 진단지 사진 읽기</title>
+<meta name="claude:search" content="사진 판독용 수리력 진단지를 휴대폰으로 찍어 올리면 칠한 칸을 읽어 학생 번호별 맞은 수를 기록하는 도구입니다. 읽은 결과를 사진 위에 겹쳐 보여 주고, 틀리게 읽은 칸은 눌러서 고친 뒤 결과 엑셀 파일로 내려받습니다.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 배치: 위에 올리기·요약, 아래 왼쪽 학생 목록 / 오른쪽 보고서 미리 보기 */
+:root{--bg:#f1f5f7;--surface:#fff;--ink:#1b2a35;--muted:#5a6b78;--line:#d3dce3;--accent:#0b6a94;--accent-ink:#fff;--good:#1c7a4c;--warn:#a86200;--bad:#b3261e;--soft:#e6eef3;--disp:"IBM Plex Sans KR","Noto Sans KR",sans-serif;--body:"Noto Sans KR","Malgun Gothic",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111a20;--surface:#1a252d;--ink:#e6eef3;--muted:#9db0bd;--line:#31424e;--accent:#56b6e0;--accent-ink:#06202c;--good:#5fc493;--warn:#e9b25c;--bad:#f08a80;--soft:#22323d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111a20;--surface:#1a252d;--ink:#e6eef3;--muted:#9db0bd;--line:#31424e;--accent:#56b6e0;--accent-ink:#06202c;--good:#5fc493;--warn:#e9b25c;--bad:#f08a80;--soft:#22323d;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--body)}
+h1,h2{font-family:var(--disp);font-weight:600;margin:0;text-wrap:balance}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:16px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.muted{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:grid;gap:6px}
+.top h1{font-size:24px}
+.top p{margin:0;max-width:72ch}
+</style>
+<header class="top">
+  <h1>수리력 진단지 사진 읽기</h1>
+  <p class="muted">「사진 판독용」 진단지를 찍은 사진이나 스캔한 PDF를 올리면 칠한 칸을 읽습니다. 읽은 값을 확인하고 「확인 완료」를 누르면 학생 번호와 맞은 수가 「전체 기록」에 쌓이고, 번호별 결과보고서를 받을 수 있습니다. 사진은 이 브라우저 안에서만 읽고 밖으로 보내지 않습니다.</p>
+</header>
+
+<style>
+.drop{display:grid;gap:12px;grid-template-columns:1fr auto;align-items:center;border:2px dashed var(--line);background:var(--soft)}
+.drop.over{border-color:var(--accent)}
+.drop strong{font-family:var(--disp);font-size:17px}
+.drop .acts{display:flex;gap:8px;flex-wrap:wrap}
+#busy{grid-column:1/-1;font-size:14px;min-height:1.4em}
+@media (max-width:640px){.drop{grid-template-columns:1fr}}
+</style>
+<section class="panel drop" id="drop">
+  <div>
+    <strong>진단지 사진이나 스캔 파일을 올려 주세요</strong>
+    <div class="muted">사진(JPG·PNG)은 여러 장을 한꺼번에, 스캔 파일(PDF)은 여러 쪽을 한 파일로 올릴 수 있습니다. 네 모서리의 검은 네모가 모두 들어가야 읽힙니다. 휴대폰에서는 카메라로 먼저 찍은 뒤 사진을 골라 올립니다. 같은 번호의 진단지를 다시 올리면 나중 것으로 바뀝니다.</div>
+  </div>
+  <div class="acts">
+    <input type="file" id="fileInput" accept="image/*,application/pdf,.pdf" multiple hidden>
+    <input type="file" id="camInput" accept="image/*" capture="environment" hidden>
+    <button class="primary" id="pickBtn" type="button">사진·스캔 파일 고르기</button>
+    <button id="camBtn" type="button" hidden>바로 찍기</button>
+    <input type="file" id="rosterInput" accept=".xlsx" hidden>
+    <button id="rosterBtn" type="button">학생 번호표 올리기</button>
+    <button id="clearBtn" type="button">모두 지우기</button>
+  </div>
+  <div id="rosterNote" class="muted" style="grid-column:1/-1;font-size:13px">학생 번호표(엑셀)를 올리면 보고서에 학교·학년·반·이름이 들어갑니다. 올리지 않으면 번호만 들어갑니다. 번호표는 이 브라우저 안에서만 쓰고 저장하거나 밖으로 보내지 않습니다.</div>
+  <div id="busy" role="status"></div>
+</section>
+
+<style>
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.tile b{display:block;font:600 26px/1.2 var(--disp);font-variant-numeric:tabular-nums}
+.tile span{font-size:13px;color:var(--muted)}
+.tile.warn b{color:var(--warn)}.tile.bad b{color:var(--bad)}
+@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="tiles" aria-label="요약">
+  <div class="tile"><b id="tSheets">0</b><span>읽은 진단지</span></div>
+  <div class="tile"><b id="tDone">0</b><span>확인을 마친 진단지</span></div>
+  <div class="tile warn"><b id="tFlag">0</b><span>확인이 필요한 줄</span></div>
+  <div class="tile bad"><b id="tFail">0</b><span>읽지 못한 사진·쪽</span></div>
+</section>
+
+<style>
+.work{display:grid;gap:16px;grid-template-columns:minmax(0,4fr) minmax(0,7fr);align-items:start}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.bar h2{font-size:17px;margin-right:auto}
+.tbl{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
+table.list{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+table.list th{position:sticky;top:0;background:var(--soft);text-align:left;font-weight:500;padding:6px 8px;white-space:nowrap}
+table.list td{padding:6px 8px;border-top:1px solid var(--line);white-space:nowrap}
+table.list tr[data-k]{cursor:pointer}
+table.list tr.sel td{background:var(--soft)}
+.chip{display:inline-block;border-radius:999px;padding:0 8px;font-size:12px;line-height:20px;border:1px solid currentColor;background:none}
+.chip.ok{color:var(--good)}.chip.wn{color:var(--warn)}.chip.bd{color:var(--bad)}
+#failBox{margin:10px 0 0;padding:0 0 0 18px;font-size:13px;color:var(--bad)}
+.exp{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#msg{margin-top:8px;font-size:14px;min-height:1.5em}
+@media (max-width:900px){.work{grid-template-columns:1fr}}
+</style>
+<div class="work">
+  <section class="panel">
+    <div class="bar"><h2>읽은 진단지</h2></div>
+    <div class="tbl"><table class="list">
+      <thead><tr><th>번호</th><th>양식</th><th>통과 / 실시</th><th>상태</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <ul id="failBox" aria-label="읽지 못한 사진"></ul>
+    <div class="exp">
+      <button class="primary" id="dlRep" type="button" disabled>보고서 인쇄용 파일 받기</button>
+      <button id="dlZip" type="button" disabled>번호별 묶음(zip) 받기</button>
+      <button id="dlXlsx" type="button" disabled>결과 엑셀로 받기</button>
+    </div>
+    <div class="muted" style="font-size:13px;margin-top:6px">지금 이 화면에서 읽은 진단지만 들어갑니다. 파일 이름과 묶음 안의 파일에는 학생 번호가 붙습니다(예: 045번_수리력 결과보고서, 045번_진단지). 「확인 완료」를 누른 것은 아래 「전체 기록」에도 올라갑니다.</div>
+    <div id="msg" role="status"></div>
+  </section>
+
+<style>
+.detail .bar h2{margin-right:auto}
+.pair{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+#photo{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
+.legend{font-size:12.5px;margin-top:4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin:0 3px 0 8px;vertical-align:-1px}
+.ed{overflow:auto;max-height:720px;border:1px solid var(--line);border-radius:8px}
+table.items{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+table.items th{position:sticky;top:0;background:var(--soft);font-weight:500;padding:5px 4px;white-space:nowrap}
+table.items td{padding:3px 4px;border-top:1px solid var(--line);text-align:center;white-space:nowrap}
+table.items td.tp{text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)}
+table.items tr.flag td{background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.tg{min-width:34px;padding:3px 0;border-radius:6px}
+.tg[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.tg.z[aria-pressed="true"]{background:var(--bad);border-color:var(--bad);color:#fff}
+#noBox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--warn);border-radius:8px;padding:8px 10px;margin-bottom:10px}
+#noBox[hidden]{display:none}
+#noBox input{width:90px;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--surface)}
+@media (max-width:1100px){.pair{grid-template-columns:1fr}}
+</style>
+  <section class="panel detail">
+    <div class="bar">
+      <h2 id="dTitle">진단지를 고르면 여기에 보입니다</h2>
+      <button id="prevBtn" type="button" aria-label="이전 진단지">◀ 이전</button>
+      <button id="nextBtn" type="button" aria-label="다음 진단지">다음 ▶</button>
+      <button id="okBtn" class="primary" type="button" disabled>확인 완료</button>
+    </div>
+    <div id="noBox" hidden><span>빈 양식입니다. 진단지에 적힌 학생 번호를 넣어 주세요.</span><input id="noInput" type="number" min="1" max="511" inputmode="numeric" aria-label="학생 번호"><button id="noBtn" type="button">번호 넣기</button></div>
+    <div class="pair">
+      <div>
+        <canvas id="photo" width="600" height="840" aria-label="읽은 결과를 겹쳐 그린 진단지 사진"></canvas>
+        <div class="legend muted"><i style="color:#12a150"></i>칠한 칸으로 읽음<i style="color:#e08a00"></i>흐려서 확인 필요<i style="color:#d1352b"></i>모두 틀림</div>
+      </div>
+      <div class="ed"><table class="items">
+        <thead><tr><th>번호</th><th>학습 주제</th><th>①</th><th>②</th><th>③</th><th>모두 틀림</th><th>맞은 수</th></tr></thead>
+        <tbody id="items"></tbody>
+      </table></div>
+    </div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">사진과 다르게 읽은 칸은 눌러서 고칩니다. 노란 줄은 흐리게 칠해졌거나 「모두 틀림」과 겹친 줄입니다. 다 보았으면 「확인 완료」를 누릅니다.</p>
+  </section>
+</div>
+
+<style>
+.rep .bar h2{margin-right:auto}
+.paper{background:#fff;color:#111;border:1px solid #c8c8c8;border-radius:4px;padding:22px 26px;font:400 13px/1.45 var(--body);overflow-x:auto;max-width:820px;margin:0 auto}
+.paper h3{font:700 20px/1.3 var(--body);text-align:center;margin:0}
+.paper .sub{text-align:center;font-size:12.5px;margin:4px 0 12px}
+.paper h4{font:700 14px/1.4 var(--body);margin:12px 0 4px}
+.paper table{border-collapse:collapse;width:100%;table-layout:fixed}
+.paper th,.paper td{border:1px solid #555;padding:4px 6px;vertical-align:middle;word-break:keep-all;overflow-wrap:anywhere}
+.paper th{background:#e9eef3;font-weight:700;text-align:center}
+.paper td.c{text-align:center}.paper td.pre{white-space:pre-line}
+.paper .fn{font-size:11px;color:#333;margin:6px 0 0}
+.paper .big{font-size:15px;font-weight:700;text-align:center;border:2px solid #333;padding:6px;margin:0 0 6px}
+.paper .rp .t1 th{width:10%}
+.paper .rp .t1 td{width:15%}
+.paper .rp.s30 .tp{white-space:nowrap;overflow:hidden;text-overflow:clip}
+.paper .rp.s13 .t3 td,.rp.s13 .t3 th{padding:7px 6px}
+.paper .rp.s13 .t2 td,.rp.s13 .t2 th{padding:7px 6px}
+.paper .rp.s13 .t1 td,.rp.s13 .t1 th{padding:8px 6px}
+.paper .rp.s20 .t3{font-size:11px}
+.paper .rp.s20 .t3 td,.rp.s20 .t3 th{padding:3px 5px}
+.paper .rp.s20 .t2{font-size:11px}
+.paper .rp.s30 .t3{font-size:10px}
+.paper .rp.s30 .t3 td,.rp.s30 .t3 th{padding:1.5px 5px}
+.paper .rp.s30 .t2{font-size:10px}
+.paper .rp.s30 .t2 td,.rp.s30 .t2 th{padding:2px 5px}
+.paper .rp.s30 .fn{font-size:9px;margin-top:3px}
+.paper .rp.s30 h4{margin:6px 0 2px}
+.paper .rp.s30 .big{font-size:13.5px;padding:3px;margin-bottom:4px}
+.paper .rp.s30 .sub{margin-bottom:5px}
+</style>
+<section class="panel rep">
+  <div class="bar"><h2>결과보고서 미리 보기</h2><button id="dlOne" type="button" disabled>이 학생 보고서 받기</button></div>
+  <div class="paper" id="paper"><p style="text-align:center;color:#666;margin:30px 0">진단지를 읽으면 그 학생의 수리력 결과보고서가 여기에 보입니다.</p></div>
+</section>
+
+<style>
+.all .bar h2{margin-right:auto}
+#live{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:0 10px;line-height:22px}
+#live.on{color:var(--good)}#live.off{color:var(--warn)}
+.alltbl{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+.alltbl td button{padding:1px 8px;font-size:12px;border-radius:6px}
+</style>
+<section class="panel all">
+  <div class="bar">
+    <h2>전체 기록 <span class="muted" style="font-size:14px;font-weight:400" id="allCount"></span></h2>
+    <span id="live" class="off">연결 확인 중</span>
+    <button class="primary" id="dlAllRep" type="button" disabled>전체 보고서 인쇄용 파일 받기</button>
+    <button id="dlAll" type="button" disabled>전체 기록 엑셀로 받기</button>
+    <input type="file" id="impInput" accept=".xlsx" hidden>
+    <button id="impBtn" type="button">기록 파일 불러오기</button>
+  </div>
+  <div class="alltbl"><table class="list">
+    <thead><tr><th>번호</th><th>학생 (번호표를 올렸을 때)</th><th>양식</th><th>회차</th><th>통과 / 실시</th><th>기록한 때</th><th></th></tr></thead>
+    <tbody id="allRows"></tbody>
+  </table></div>
+  <style>
+  .miss{margin-top:14px}
+  .miss h3{font:600 16px/1.4 var(--disp);margin:0 0 6px}
+  .miss table td{white-space:normal;vertical-align:top}
+  .miss td.late{color:var(--bad)}
+  .miss .sum{font-size:14px;margin:0 0 8px}
+  </style>
+  <div class="miss">
+    <h3>아직 안 들어온 학생</h3>
+    <p class="sum muted" id="missSum">학생 번호표를 올리면 아직 안 들어온 학생을 코칭단별로 보여 줍니다.</p>
+    <div class="alltbl" id="missWrap" hidden><table class="list">
+      <thead><tr><th>코칭단</th><th>남은 학생</th><th>검사일이 지났는데 안 들어온 학생</th><th>아직 검사 전</th></tr></thead>
+      <tbody id="missRows"></tbody>
+    </table></div>
+  </div>
+  <p class="muted" style="font-size:13px;margin:8px 0 0">「확인 완료」를 누른 진단지가 여기에 모입니다. <span id="allHow">이 페이지를 연 모든 사람이 같은 목록을 봅니다.</span> 학생 이름 없이 번호와 맞은 수만 저장됩니다. 같은 번호를 다시 기록하면 나중 값으로 바뀝니다. 「전체 기록 엑셀로 받기」로 받은 파일은 「기록 파일 불러오기」로 다시 넣을 수 있습니다.</p>
+</section>
+</div>
+
+<script id="layout" type="application/json">{"mk": [[14, 14], [196, 14], [196, 283], [14, 283]], "ms": 8, "code": {"n": 22, "x0": 47.25, "p": 5.5, "y": 24.5, "s": 4}, "tx": [14, 196], "tw": 4, "th": 2, "bx": [151, 160.5, 169.5, 182], "round": {"1": "2026.12"}, "forms": {"1": {"r": 2.5, "rh": 11.0, "rows": [[1, 73.7], [2, 84.7], [3, 95.7], [4, 106.7], [5, 117.7], [6, 128.7], [7, 139.7], [8, 150.7], [9, 161.7], [10, 172.7], [11, 183.7], [12, 194.7], [13, 205.7], [14, 216.7]], "topics": [["수 감각(자연수)", "한 자리 수 읽고 쓰기", "수-1-1-1"], ["수 감각(자연수)", "십과 몇십 알기", "수-1-2-1"], ["수 감각(자연수)", "두 자리 수 읽고 쓰기", "수-1-2-2"], ["수 감각(자연수)", "한 자리 수의 순서 알기", "수-1-5-1"], ["수 감각(자연수)", "한 자리 수의 크기 비교", "수-1-5-2"], ["수 감각(자연수)", "두 자리 수의 순서 알기", "수-1-5-3"], ["수 감각(자연수)", "두 자리 수의 크기 비교", "수-1-5-4"], ["덧셈과 뺄셈", "모으기", "수-1-6-1"], ["덧셈과 뺄셈", "받아올림이 없는 (한 자리 수)+(한 자리 수)", "수-1-6-2"], ["덧셈과 뺄셈", "가르기", "수-1-7-1"], ["덧셈과 뺄셈", "(한 자리 수)-(한 자리 수)", "수-1-7-2"], ["덧셈과 뺄셈", "받아올림이 있는 (한 자리 수)+(한 자리 수)", "수-1-7-3"], ["덧셈과 뺄셈", "받아올림이 없는 (두 자리 수)+(두 자리 수)", "수-1-8-1"], ["덧셈과 뺄셈", "받아내림이 없는 (두 자리 수)-(두 자리 수)", "수-1-9-1"]]}, "2": {"r": 2.277, "rh": 6.153, "rows": [[1, 71.277], [2, 77.43], [3, 83.583], [4, 89.737], [5, 95.89], [6, 102.043], [7, 108.197], [8, 114.35], [9, 120.503], [10, 126.657], [11, 132.81], [12, 138.963], [13, 145.117], [14, 151.27], [15, 162.623], [16, 168.777], [17, 174.93], [18, 181.083], [19, 187.237], [20, 193.39], [21, 199.543], [22, 205.697], [23, 211.85], [24, 218.003], [25, 224.157], [26, 230.31], [27, 236.463], [28, 242.617], [29, 248.77], [30, 254.923]], "topics": [["수 감각(자연수)", "한 자리 수 읽고 쓰기", "수-1-1-1"], ["수 감각(자연수)", "십과 몇십 알기", "수-1-2-1"], ["수 감각(자연수)", "두 자리 수 읽고 쓰기", "수-1-2-2"], ["수 감각(자연수)", "한 자리 수의 순서 알기", "수-1-5-1"], ["수 감각(자연수)", "한 자리 수의 크기 비교", "수-1-5-2"], ["수 감각(자연수)", "두 자리 수의 순서 알기", "수-1-5-3"], ["수 감각(자연수)", "두 자리 수의 크기 비교", "수-1-5-4"], ["덧셈과 뺄셈", "모으기", "수-1-6-1"], ["덧셈과 뺄셈", "받아올림이 없는 (한 자리 수)+(한 자리 수)", "수-1-6-2"], ["덧셈과 뺄셈", "가르기", "수-1-7-1"], ["덧셈과 뺄셈", "(한 자리 수)-(한 자리 수)", "수-1-7-2"], ["덧셈과 뺄셈", "받아올림이 있는 (한 자리 수)+(한 자리 수)", "수-1-7-3"], ["덧셈과 뺄셈", "받아올림이 없는 (두 자리 수)+(두 자리 수)", "수-1-8-1"], ["덧셈과 뺄셈", "받아내림이 없는 (두 자리 수)-(두 자리 수)", "수-1-9-1"], ["수 감각(자연수)", "백과 몇백 알기", "수-1-3-1"], ["수 감각(자연수)", "세 자리 수 읽고 쓰기", "수-1-3-2"], ["수 감각(자연수)", "천과 몇천 알기", "수-1-4-1"], ["수 감각(자연수)", "네 자리 수 읽고 쓰기", "수-1-4-2"], ["수 감각(자연수)", "세 자리 수의 순서 알기", "수-1-5-5"], ["수 감각(자연수)", "세 자리 수의 크기 비교", "수-1-5-6"], ["수 감각(자연수)", "네 자리 수의 순서 알기", "수-1-5-7"], ["수 감각(자연수)", "네 자리 수의 크기 비교", "수-1-5-8"], ["덧셈과 뺄셈", "받아올림이 있는 (두 자리 수)+(한 자리 수)", "수-1-10-1"], ["덧셈과 뺄셈", "받아올림이 있는 (두 자리 수)+(두 자리 수)", "수-1-10-2"], ["덧셈과 뺄셈", "받아내림이 있는 (두 자리 수)-(한 자리 수)", "수-1-11-1"], ["덧셈과 뺄셈", "받아내림이 있는 (두 자리 수)-(두 자리 수)", "수-1-11-2"], ["덧셈과 뺄셈", "덧셈과 뺄셈의 관계를 식으로 나타내기", "수-1-12-1"], ["곱셈과 나눗셈", "(한 자리 수)×(한 자리 수): 곱셈 개념, 곱셈구구 2단, 3단", "수-1-14-1"], ["곱셈과 나눗셈", "(한 자리 수)×(한 자리 수): 곱셈구구 4단, 5단, 6단", "수-1-14-2"], ["곱셈과 나눗셈", "(한 자리 수)×(한 자리 수): 곱셈구구 7단, 8단, 9단", "수-1-14-3"]]}, "3": {"r": 2.5, "rh": 11.0, "rows": [[1, 73.7], [2, 84.7], [3, 95.7], [4, 106.7], [5, 117.7], [6, 128.7], [7, 139.7], [8, 150.7], [9, 161.7], [10, 172.7], [11, 183.7], [12, 194.7], [13, 205.7]], "topics": [["덧셈과 뺄셈", "받아올림이 두 번 있는 세 자리수의 덧셈", "수-2-3-3"], ["덧셈과 뺄셈", "받아내림이 두 번 있는 세 자리수의 뺄셈", "수-2-3-6"], ["곱셈과 나눗셈", "받아올림이 있는 (두 자리 수)×(한 자리 수)", "수-2-4-2"], ["곱셈과 나눗셈", "받아올림이 있는 (세 자리 수)×(한 자리 수)", "수-2-5-2"], ["곱셈과 나눗셈", "(두 자리 수)×(두 자리 수)", "수-2-6-2"], ["곱셈과 나눗셈", "나눗셈의 의미를 이해하고, 곱셈식을 나눗셈식으로 바꾸기", "수-2-7-1"], ["곱셈과 나눗셈", "나누어떨어지는 (두 자리 수)÷(한 자리 수)의 몫 구하기", "수-2-9-1"], ["곱셈과 나눗셈", "나누어떨어지지 않는 (두 자리 수)÷(한 자리 수)의 몫과 나머지 구하기", "수-2-10-1"], ["수 감각(분수와 소수)", "분수를 이해하고 표현하기", "수-2-11-2"], ["수 감각(분수와 소수)", "진분수를 단위분수 몇 개로 나타내기", "수-2-12-1"], ["수 감각(분수와 소수)", "분모가 같은 두 분수의 크기 비교", "수-2-14-1"], ["수 감각(분수와 소수)", "단위분수끼리 크기 비교", "수-2-15-1"], ["수 감각(분수와 소수)", "분모가 10인 분수를 소수로 나타내기", "수-2-16-1"]]}, "4": {"r": 2.5, "rh": 9.23, "rows": [[1, 72.815], [2, 82.045], [3, 91.275], [4, 100.505], [5, 109.735], [6, 118.965], [7, 128.195], [8, 137.425], [9, 146.655], [10, 155.885], [11, 165.115], [12, 174.345], [13, 183.575], [14, 198.005], [15, 207.235], [16, 216.465], [17, 225.695], [18, 234.925], [19, 244.155], [20, 253.385]], "topics": [["덧셈과 뺄셈", "받아올림이 두 번 있는 세 자리수의 덧셈", "수-2-3-3"], ["덧셈과 뺄셈", "받아내림이 두 번 있는 세 자리수의 뺄셈", "수-2-3-6"], ["곱셈과 나눗셈", "받아올림이 있는 (두 자리 수)×(한 자리 수)", "수-2-4-2"], ["곱셈과 나눗셈", "받아올림이 있는 (세 자리 수)×(한 자리 수)", "수-2-5-2"], ["곱셈과 나눗셈", "(두 자리 수)×(두 자리 수)", "수-2-6-2"], ["곱셈과 나눗셈", "나눗셈의 의미를 이해하고, 곱셈식을 나눗셈식으로 바꾸기", "수-2-7-1"], ["곱셈과 나눗셈", "나누어떨어지는 (두 자리 수)÷(한 자리 수)의 몫 구하기", "수-2-9-1"], ["곱셈과 나눗셈", "나누어떨어지지 않는 (두 자리 수)÷(한 자리 수)의 몫과 나머지 구하기", "수-2-10-1"], ["수 감각(분수와 소수)", "분수를 이해하고 표현하기", "수-2-11-2"], ["수 감각(분수와 소수)", "진분수를 단위분수 몇 개로 나타내기", "수-2-12-1"], ["수 감각(분수와 소수)", "분모가 같은 두 분수의 크기 비교", "수-2-14-1"], ["수 감각(분수와 소수)", "단위분수끼리 크기 비교", "수-2-15-1"], ["수 감각(분수와 소수)", "분모가 10인 분수를 소수로 나타내기", "수-2-16-1"], ["수 감각(자연수)", "억 단위의 수 읽고 쓰기", "수-2-1-2"], ["수 감각(자연수)", "만 단위의 수의 계열 이해하고 크기 비교하기", "수-2-2-1"], ["수 감각(분수와 소수)", "가분수를 대분수로 나타내기", "수-2-13-1"], ["수 감각(분수와 소수)", "소수 세 자리 수 읽고 쓰기", "수-2-17-1"], ["수 감각(분수와 소수)", "소수 두 자리 수의 크기 비교", "수-2-18-2"], ["분수·소수의 사칙계산", "분모가 같은 분수의 덧셈: 합이 1을 넘는 경우", "수-2-19-2"], ["분수·소수의 사칙계산", "소수의 뺄셈: 소수 두 자리 수의 범위", "수-2-20-2"]]}, "5": {"r": 2.5, "rh": 11.0, "rows": [[1, 73.7], [2, 84.7], [3, 95.7], [4, 106.7], [5, 117.7], [6, 128.7], [7, 139.7], [8, 150.7], [9, 161.7], [10, 172.7], [11, 183.7], [12, 194.7], [13, 205.7]], "topics": [["수 감각(자연수)", "약수 구하기", "수-3-1-1"], ["수 감각(자연수)", "최대공약수 구하기", "수-3-2-2"], ["수 감각(자연수)", "배수 구하기", "수-3-3-1"], ["수 감각(자연수)", "최소공배수 구하기", "수-3-4-2"], ["수 감각(분수와 소수)", "크기가 같은 분수 만들고 확인하기", "수-3-5-1"], ["수 감각(분수와 소수)", "분수의 약분", "수-3-6-1"], ["수 감각(분수와 소수)", "분수의 통분", "수-3-7-1"], ["수 감각(분수와 소수)", "분모가 다른 분수의 크기 비교", "수-3-8-1"], ["분수·소수의 사칙계산", "분모가 다른 진분수의 덧셈", "수-3-9-1"], ["분수·소수의 사칙계산", "분모가 다른 진분수의 뺄셈", "수-3-9-2"], ["분수·소수의 사칙계산", "(진분수)×(자연수)를 계산하기", "수-3-10-1"], ["분수·소수의 사칙계산", "(진분수)×(진분수)를 계산하기", "수-3-10-3"], ["분수·소수의 사칙계산", "(소수)×(자연수)를 계산하기", "수-3-13-1"]]}}}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/*OMR-BEGIN*/
+// 사진(회색 밝기 배열)에서 진단지를 찾아 칠한 칸을 읽는다. L = 배치 정보(mm).
+function omrCrc(v){ return (v*37+(v>>5)*11+(v>>11)*5+21)&63; }
+function omrSolve(A,b){ var n=b.length,i,j,k; for(i=0;i<n;i++){ var p=i; for(j=i+1;j<n;j++) if(Math.abs(A[j][i])>Math.abs(A[p][i])) p=j; if(Math.abs(A[p][i])<1e-12) return null; var t=A[i];A[i]=A[p];A[p]=t; t=b[i];b[i]=b[p];b[p]=t; for(j=i+1;j<n;j++){ var f=A[j][i]/A[i][i]; for(k=i;k<n;k++) A[j][k]-=f*A[i][k]; b[j]-=f*b[i]; } } var x=new Array(n); for(i=n-1;i>=0;i--){ var s=b[i]; for(j=i+1;j<n;j++) s-=A[i][j]*x[j]; x[i]=s/A[i][i]; } return x; }
+function omrHomography(src,dst){ var A=[],b=[]; for(var i=0;i<4;i++){ var x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1]; A.push([x,y,1,0,0,0,-u*x,-u*y]); b.push(u); A.push([0,0,0,x,y,1,-v*x,-v*y]); b.push(v); } return omrSolve(A,b); }
+function omrMap(h,x,y){ var w=h[6]*x+h[7]*y+1; return [(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w]; }
+function omrBinarize(g,w,h){
+  var W=w+1, I=new Float64Array(W*(h+1)), x,y;
+  for(y=0;y<h;y++){ var rs=0; for(x=0;x<w;x++){ rs+=g[y*w+x]; I[(y+1)*W+x+1]=I[y*W+x+1]+rs; } }
+  var S=Math.max(15,Math.round(Math.max(w,h)/14)), bin=new Uint8Array(w*h);
+  for(y=0;y<h;y++){ var y0=Math.max(0,y-S),y1=Math.min(h,y+S+1); for(x=0;x<w;x++){ var x0=Math.max(0,x-S),x1=Math.min(w,x+S+1); var m=(I[y1*W+x1]-I[y0*W+x1]-I[y1*W+x0]+I[y0*W+x0])/((x1-x0)*(y1-y0)); if(g[y*w+x]<m*0.78-6) bin[y*w+x]=1; } }
+  return bin;
+}
+function omrComponents(bin,w,h){
+  var lab=new Int32Array(w*h), comps=[], stack=new Int32Array(w*h), n=0;
+  for(var i=0;i<w*h;i++){ if(!bin[i]||lab[i]) continue; n++; var sp=0; stack[sp++]=i; lab[i]=n; var a=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,x0=w,x1=0,y0=h,y1=0;
+    while(sp){ var p=stack[--sp], x=p%w, y=(p-x)/w; a++; sx+=x; sy+=y; sxx+=x*x; syy+=y*y; sxy+=x*y; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+      if(x>0&&bin[p-1]&&!lab[p-1]){lab[p-1]=n;stack[sp++]=p-1;} if(x<w-1&&bin[p+1]&&!lab[p+1]){lab[p+1]=n;stack[sp++]=p+1;} if(y>0&&bin[p-w]&&!lab[p-w]){lab[p-w]=n;stack[sp++]=p-w;} if(y<h-1&&bin[p+w]&&!lab[p+w]){lab[p+w]=n;stack[sp++]=p+w;} }
+    comps.push({a:a,cx:sx/a,cy:sy/a,vx:sxx/a-(sx/a)*(sx/a),vy:syy/a-(sy/a)*(sy/a),vxy:sxy/a-(sx/a)*(sy/a),bw:x1-x0+1,bh:y1-y0+1}); }
+  return comps;
+}
+function omrFindMarkers(comps,w,h){
+  var big=Math.max(w,h), cand=comps.filter(function(c){ if(c.a<big*big*0.00006||c.a>big*big*0.012) return false; var det=c.vx*c.vy-c.vxy*c.vxy; if(det<=0) return false; var sol=c.a/(12*Math.sqrt(det)); if(sol<0.86||sol>1.12) return false; var tr=c.vx+c.vy, d=Math.sqrt(Math.max(0,tr*tr/4-det)), e1=tr/2+d, e2=tr/2-d; return e2>0&&e1/e2<2.2; });
+  cand.sort(function(p,q){return q.a-p.a}); if(cand.length<4) return null;
+  cand=cand.filter(function(c){return c.a>=cand[3].a*0.4}).slice(0,14);
+  var best=null,ba=0,n=cand.length;
+  function order(pts){ var mx=0,my=0; pts.forEach(function(p){mx+=p.cx/4;my+=p.cy/4}); return pts.slice().sort(function(p,q){return Math.atan2(p.cy-my,p.cx-mx)-Math.atan2(q.cy-my,q.cx-mx)}); }
+  for(var a=0;a<n;a++)for(var b=a+1;b<n;b++)for(var c=b+1;c<n;c++)for(var d=c+1;d<n;d++){ var q=order([cand[a],cand[b],cand[c],cand[d]]), ar=0, mn=1e18, mxa=0; for(var i=0;i<4;i++){ var p=q[i],r=q[(i+1)%4]; ar+=p.cx*r.cy-r.cx*p.cy; mn=Math.min(mn,p.a); mxa=Math.max(mxa,p.a); } ar=Math.abs(ar)/2; if(mxa/mn>3.2) continue; if(ar>ba){ba=ar;best=q;} }
+  if(!best||ba<w*h*0.08) return null; return best;
+}
+function omrDark(bin,w,h,cx,cy,r){ var n=0,d=0,x0=Math.max(0,Math.floor(cx-r)),x1=Math.min(w-1,Math.ceil(cx+r)),y0=Math.max(0,Math.floor(cy-r)),y1=Math.min(h-1,Math.ceil(cy+r)),r2=r*r; for(var y=y0;y<=y1;y++)for(var x=x0;x<=x1;x++){ var dx=x-cx,dy=y-cy; if(dx*dx+dy*dy<=r2){ n++; d+=bin[y*w+x]; } } return n?d/n:0; }
+function omrRead(g,w,h,L){
+  var bin=omrBinarize(g,w,h), mk=omrFindMarkers(omrComponents(bin,w,h),w,h);
+  if(!mk) return {ok:false,why:'markers'};
+  var C=L.code, found=null;
+  for(var rot=0;rot<4&&!found;rot++){
+    var dst=[]; for(var i=0;i<4;i++){ var m=mk[(i+rot)%4]; dst.push([m.cx,m.cy]); }
+    var H=omrHomography(L.mk,dst); if(!H) continue;
+    var sc=Math.hypot.apply(null,(function(){var a=omrMap(H,105,148),b=omrMap(H,106,148);return [a[0]-b[0],a[1]-b[1]]})());
+    var v=0,cc=0,amb=false; for(var k=0;k<C.n;k++){ var p=omrMap(H,C.x0+k*C.p,C.y), f=omrDark(bin,w,h,p[0],p[1],C.s*0.3*sc); if(f>0.3&&f<0.7) amb=true; var bit=f>0.5?1:0; if(k<16) v=(v<<1)|bit; else cc=(cc<<1)|bit; }
+    if(omrCrc(v)===cc) found={H:H,sc:sc,v:v,amb:amb,dst:dst};
+  }
+  if(!found) return {ok:false,why:'code',corners:mk.map(function(m){return [m.cx,m.cy]})};
+  var no=found.v>>7, form=(found.v>>4)&7, rnd=found.v&15, F=L.forms[String(form)];
+  if(!F) return {ok:false,why:'form'};
+  var H=found.H, sc=found.sc, rr=Math.max(1.5,(F.r-0.85)*sc), items=[], flags=0;
+  function timing(x,y){ var p=omrMap(H,x,y), R=2.9*sc, n=0,sx=0,sy=0; var x0=Math.max(0,Math.round(p[0]-R)),x1=Math.min(w-1,Math.round(p[0]+R)),y0=Math.max(0,Math.round(p[1]-R)),y1=Math.min(h-1,Math.round(p[1]+R)); for(var yy=y0;yy<=y1;yy++)for(var xx=x0;xx<=x1;xx++) if(bin[yy*w+xx]){n++;sx+=xx;sy+=yy;} var exp=L.tw*L.th*sc*sc; if(n<exp*0.45||n>exp*1.7) return [0,0,false]; return [sx/n-p[0],sy/n-p[1],true]; }
+  for(var r=0;r<F.rows.length;r++){
+    var y=F.rows[r][1], dl=timing(L.tx[0],y), dr=timing(L.tx[1],y); if(!dl[2]&&dr[2]) dl=dr; if(!dr[2]&&dl[2]) dr=dl;
+    var fr=[],pts=[]; for(var b=0;b<4;b++){ var x=L.bx[b], t=(x-L.tx[0])/(L.tx[1]-L.tx[0]), p=omrMap(H,x,y); p=[p[0]+dl[0]*(1-t)+dr[0]*t,p[1]+dl[1]*(1-t)+dr[1]*t]; pts.push(p); fr.push(omrDark(bin,w,h,p[0],p[1],rr)); }
+    var mk3=fr.map(function(f){return f>=0.16}), weak=fr.some(function(f){return f>=0.06&&f<0.26});
+    var it={no:F.rows[r][0],m:[mk3[0],mk3[1],mk3[2]],z:mk3[3],f:fr,pts:pts,weak:weak}; if(weak||(it.z&&(it.m[0]||it.m[1]||it.m[2]))) flags++; items.push(it);
+  }
+  return {ok:true,no:no,form:form,round:rnd,items:items,flags:flags,r:rr,corners:found.dst,codeAmb:found.amb};
+}
+// 한 줄의 값: null = 풀지 않음, 0~3 = 맞은 수
+function omrValue(it){ var c=(it.m[0]?1:0)+(it.m[1]?1:0)+(it.m[2]?1:0); if(c) return c; return it.z?0:null; }
+/*OMR-END*/
+</script>
+<script>
+/*REP-BEGIN*/
+var REP_AREAS=['수 감각(자연수)','수 감각(분수와 소수)','덧셈과 뺄셈','곱셈과 나눗셈','분수·소수의 사칙계산'];
+var REP_FOOT='※ 한국교육과정평가원 「초등학교 수리력 진단도구」에서 학생의 학년군에 해당하는 주제를 골라, 주제마다 진단문항 3개를 풀어 확인한 결과입니다. 3문제를 모두 맞힌 주제를 통과로 세었고, 0~1문제를 맞힌 주제는 통과하지 못한 주제, 2문제를 맞힌 주제는 확인이 필요한 주제로 적었습니다. 이 주제들은 평가원 「수리력 활용 가이드」의 해당 주제 자료로 학습할 수 있습니다. 비표준화 검사이므로 백분위 등 규준 점수나 학년 수준 도달 여부는 제공하지 않으며, 학습장애 등의 진단이나 판별 근거로 사용할 수 없습니다.';
+function repEsc(s){return String(s===null||s===undefined?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+function repNo(n){ return ('00'+n).slice(-3)+'번'; }
+// rec: {no, form, round, v:[맞은 수 또는 null], d:['○×○' 또는 null]}, topics: [[영역, 주제, 코드]]
+function repCompute(rec,topics){
+  var N=topics.length, v=rec.v.slice(0,N); while(v.length<N) v.push(null);
+  var out={n:N,done:0,pass:0,areas:[],rows:[]};
+  v.forEach(function(x,i){ if(x!==null){ out.done++; if(x===3) out.pass++; } out.rows.push({no:i+1,area:topics[i][0],topic:topics[i][1],code:topics[i][2],v:x,d:(rec.d&&rec.d[i])||'',res:x===null?'미실시':x===3?'통과':x===2?'확인 필요':'통과하지 못함'}); });
+  REP_AREAS.forEach(function(a){ var inForm=0,done=0,pass=0,fail=[],check=[]; topics.forEach(function(t,i){ if(t[0]!==a) return; inForm++; var x=v[i]; if(x===null) return; done++; if(x===3) pass++; else if(x===2) check.push(t[1]); else fail.push(t[1]); });
+    if(!inForm) return; var text=done===0?'이 영역은 실시하지 않았습니다':(fail.join(' / ')+(check.length?((fail.length?'\n':'')+'확인 필요: '+check.join(' / ')):'')); if(!text) text='없음 (실시한 주제 모두 통과)';
+    out.areas.push({name:a,score:done?(pass+' / '+done):'미실시',text:text}); });
+  return out;
+}
+function repHtml(rec,topics,info,roundName){
+  var c=repCompute(rec,topics), i=info||{}, g=i.g||rec.form, gc=(i.school||i.name)?((g?g+'학년 ':'')+(i.cls?i.cls+'반':'')):'';
+  var tool=rec.form<=2?'초기문해력 종합검사':'K-TOLD', size=c.n>20?'s30':(c.n>13?'s20':'s13');
+  var h='<div class="rp '+size+'"><h3>기초 수리력 진단검사 결과보고서</h3><div class="sub">경산기초학력거점지원센터  |  '+repEsc(roundName)+'</div>';
+  h+='<h4>1. 학생 및 검사 정보</h4><table class="t1"><tr><th>번호</th><td class="c">'+repEsc(rec.no)+'</td><th>학교</th><td class="c">'+repEsc(i.school)+'</td><th>학년·반</th><td class="c">'+repEsc(gc)+'</td><th>성명</th><td class="c">'+repEsc(i.name)+'</td></tr>';
+  h+='<tr><th>검사일</th><td class="c">'+repEsc(i.date)+'</td><th>검사자</th><td class="c">'+repEsc(i.coach)+'</td><th>검사 범위</th><td class="c">'+repEsc(rec.form+'학년용')+'</td><th>회차</th><td class="c">'+repEsc(roundName)+'</td></tr></table>';
+  h+='<h4>2. 결과 요약</h4><div class="big">'+c.n+'주제 중 '+c.done+'주제 실시  ·  '+c.pass+'주제 통과</div>';
+  h+='<table class="t2"><tr><th style="width:19%">영역</th><th style="width:12%">통과 / 실시</th><th>통과하지 못한 주제 / 확인이 필요한 주제</th></tr>';
+  c.areas.forEach(function(a){ h+='<tr><th>'+repEsc(a.name)+'</th><td class="c">'+repEsc(a.score)+'</td><td class="pre">'+repEsc(a.text)+'</td></tr>'; });
+  h+='</table><h4>3. 주제별 결과</h4><table class="t3"><tr><th style="width:6%">번호</th><th style="width:18%">영역</th><th>학습 주제</th><th style="width:11%">맞은 문제</th><th style="width:8%">맞은 수</th><th style="width:14%">결과</th></tr>';
+  c.rows.forEach(function(r){ h+='<tr><td class="c">'+r.no+'</td><td class="c">'+repEsc(r.area)+'</td><td class="tp">'+repEsc(r.topic)+'</td><td class="c">'+repEsc(r.d)+'</td><td class="c">'+(r.v===null?'-':r.v)+'</td><td class="c"'+(r.v!==null&&r.v<3?' style="font-weight:700"':'')+'>'+repEsc(r.res)+'</td></tr>'; });
+  h+='</table><p class="fn">'+repEsc(REP_FOOT)+'</p><p class="fn">※ 한국어 읽기·쓰기 검사('+tool+') 결과는 해당 검사의 결과지를 참고하세요.</p></div>';
+  return h;
+}
+function repPrintable(parts){
+  var css='@page{size:A4 portrait;margin:11mm}body{margin:0;font:400 12px/1.4 "Malgun Gothic","Noto Sans KR",sans-serif;color:#111}.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}h3{font-size:20px;text-align:center;margin:0}.sub{text-align:center;font-size:12px;margin:3px 0 9px}h4{font-size:13.5px;margin:9px 0 3px}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #444;padding:3px 6px;vertical-align:middle;word-break:keep-all;overflow-wrap:anywhere}th{background:#e9eef3;text-align:center}td.c{text-align:center}td.pre{white-space:pre-line}.fn{font-size:10px;color:#333;margin:5px 0 0}.big{font-size:15px;font-weight:700;text-align:center;border:2px solid #333;padding:5px;margin:0 0 5px}.rp .t1 th{width:10%}.rp .t1 td{width:15%}.rp.s30 .tp{white-space:nowrap;overflow:hidden;text-overflow:clip}.rp.s13 .t3 td,.rp.s13 .t3 th{padding:7px 6px}.rp.s13 .t2 td,.rp.s13 .t2 th{padding:7px 6px}.rp.s13 .t1 td,.rp.s13 .t1 th{padding:8px 6px}.rp.s20 .t3{font-size:11px}.rp.s20 .t3 td,.rp.s20 .t3 th{padding:3px 5px}.rp.s20 .t2{font-size:11px}.rp.s30 .t3{font-size:10px}.rp.s30 .t3 td,.rp.s30 .t3 th{padding:1.5px 5px}.rp.s30 .t2{font-size:10px}.rp.s30 .t2 td,.rp.s30 .t2 th{padding:2px 5px}.rp.s30 .fn{font-size:9px;margin-top:3px}.rp.s30 h4{margin:6px 0 2px}.rp.s30 .big{font-size:13.5px;padding:3px;margin-bottom:4px}.rp.s30 .sub{margin-bottom:5px}@media screen{body{background:#eee}.pg{background:#fff;max-width:190mm;margin:10mm auto;padding:11mm;box-shadow:0 0 4px #999}}';
+  return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>기초 수리력 진단검사 결과보고서</title><style>'+css+'</style></head><body>'+parts.map(function(x){return '<section class="pg">'+x+'</section>'}).join('')+'</body></html>';
+}
+// 번호표 엑셀의 줄(배열들) → 번호별 학생 정보. 머리글에서 칸을 찾는다.
+function rosterRows(rows){
+  var hr=-1,col={}; for(var r=0;r<Math.min(rows.length,8)&&hr<0;r++){ var row=rows[r]||[]; for(var c=0;c<row.length;c++) if(String(row[c]===null||row[c]===undefined?'':row[c]).trim()==='번호'){ hr=r; break; } }
+  if(hr<0) return null; var H=rows[hr].map(function(x){return String(x===null||x===undefined?'':x).trim()});
+  function find(names){ for(var k=0;k<names.length;k++){ var i=H.indexOf(names[k]); if(i>=0) return i; } return -1; }
+  col.no=find(['번호']); col.school=find(['학교']); col.g=find(['학년']); col.cls=find(['반']); col.name=find(['성명','이름','학생']); col.date=find(['검사일']); col.coach=find(['검사자','코칭단']);
+  if(col.name<0&&col.school<0) return null; var out={},n=0;
+  function t(row,i){ return i<0||row[i]===null||row[i]===undefined?'':String(row[i]).trim(); }
+  for(var r2=hr+1;r2<rows.length;r2++){ var row2=rows[r2]; if(!row2) continue; var no=Number(row2[col.no]); if(!(no>0)||no!==Math.floor(no)) continue; var d=row2[col.date]; if(typeof d==='number'&&d>30000){ d=new Date(Math.round((d-25569)*86400000)).toISOString().slice(0,10); } else d=t(row2,col.date);
+    var o={school:t(row2,col.school),g:t(row2,col.g),cls:t(row2,col.cls),name:t(row2,col.name),date:d,coach:t(row2,col.coach)}; if(!o.school&&!o.name) continue; out[no]=o; n++; }
+  return {map:out,n:n};
+}
+/*REP-END*/
+(function(){
+  var L=JSON.parse(document.getElementById('layout').textContent);
+  var sheets=[], fails=[], selKey=null, downloads=null, queue=[], working=false, seq=0;
+  var $=function(id){return document.getElementById(id)};
+  var WORK=1600, PREV=1400, roster={}, rosterN=0;
+  function say(t,bad){ var m=$('msg'); m.textContent=t; m.style.color=bad?'var(--bad)':'var(--good)'; }
+  function val(it){ return omrValue(it); }
+  function rowFlag(it){ return it.weak||(it.z&&(it.m[0]||it.m[1]||it.m[2])); }
+  function stats(s){ var done=0,pass=0,flag=0; s.items.forEach(function(it){ var v=val(it); if(v!==null){ done++; if(v===3) pass++; } if(rowFlag(it)) flag++; }); return {done:done,pass:pass,flag:flag}; }
+  function sorted(){ return sheets.slice().sort(function(a,b){ return (a.no||1e9)-(b.no||1e9)||a.id-b.id; }); }
+  function cur(){ return sheets.filter(function(s){return s.id===selKey})[0]||null; }
+  function decode(file){
+    if(window.createImageBitmap) return createImageBitmap(file).catch(function(){ return viaImg(file); });
+    return viaImg(file);
+  }
+  function viaImg(file){ return new Promise(function(res,rej){ var u=URL.createObjectURL(file), im=new Image(); im.onload=function(){ URL.revokeObjectURL(u); res(im); }; im.onerror=function(){ URL.revokeObjectURL(u); rej(new Error('img')); }; im.src=u; }); }
+  function scaled(src,maxSide){ var w=src.width,h=src.height,k=Math.min(1,maxSide/Math.max(w,h)); var c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k)); c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,c.width,c.height); return c; }
+  var PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/', pdfReady=null;
+  function addScript(u){ return new Promise(function(res,rej){ var el=document.createElement('script'); el.src=u; el.onload=res; el.onerror=function(){ rej(new Error('script')); }; document.head.appendChild(el); }); }
+  function ensurePdf(){
+    if(!pdfReady) pdfReady=addScript(PDFJS+'pdf.worker.min.js').catch(function(){}).then(function(){ return addScript(PDFJS+'pdf.min.js'); }).then(function(){
+      return new Promise(function(res,rej){ var n=0; (function wait(){ if(window.pdfjsLib){ try{ if(!window.pdfjsLib.GlobalWorkerOptions.workerSrc) window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js'; }catch(e){} res(window.pdfjsLib); } else if(++n>100) rej(new Error('pdfjs')); else setTimeout(wait,100); })(); });
+    }).catch(function(e){ pdfReady=null; throw e; });
+    return pdfReady;
+  }
+  function openPdf(file){ return ensurePdf().then(function(lib){ return file.arrayBuffer().then(function(buf){ return lib.getDocument({data:new Uint8Array(buf)}).promise; }); }); }
+  function pdfPage(doc,n){ return doc.getPage(n).then(function(pg){ var v=pg.getViewport({scale:1}), k=1800/Math.max(v.width,v.height), vp=pg.getViewport({scale:k}), c=document.createElement('canvas'); c.width=Math.round(vp.width); c.height=Math.round(vp.height); var ctx=c.getContext('2d',{willReadFrequently:true}); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height); return pg.render({canvasContext:ctx,viewport:vp,canvas:c}).promise.then(function(){ return c; }); }); }
+  function readOne(job){
+    return job.get().then(function(bmp){
+      var c=scaled(bmp,WORK), d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height).data, n=c.width*c.height, g=new Uint8Array(n);
+      for(var i=0;i<n;i++) g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
+      var r=omrRead(g,c.width,c.height,L);
+      if(!r.ok){ if(bmp.close) bmp.close(); return {ok:false,why:r.why}; }
+      var p=scaled(c,PREV), k=p.width/c.width;
+      if(bmp.close) bmp.close();
+      return new Promise(function(res){ p.toBlob(function(blob){ res({ok:true,r:r,blob:blob,k:k,pw:p.width,ph:p.height}); },'image/jpeg',0.8); });
+    });
+  }
+  var WHY={markers:'네 모서리의 검은 네모를 찾지 못했습니다. 진단지 전체가 들어가게 다시 찍거나 스캔해 주세요(빈 쪽이나 표지도 이렇게 나옵니다)',code:'판독 코드를 읽지 못했습니다. 위쪽이 가려지거나 흐리지 않게 다시 찍어 주세요',form:'알 수 없는 양식입니다'};
+  function pump(){
+    if(working) return; var f=queue.shift(); if(!f){ $('busy').textContent=''; render(); return; }
+    if(f.pdf){ working=true; $('busy').textContent='스캔 파일을 여는 중… '+f.name;
+      openPdf(f.pdf).then(function(doc){ var jobs=[]; for(var n=1;n<=doc.numPages;n++) (function(n){ jobs.push({name:f.name+' '+n+'쪽',get:function(){ return pdfPage(doc,n); }}); })(n); queue=jobs.concat(queue); })
+        .catch(function(){ fails.push({name:f.name,why:'스캔 파일(PDF)을 열지 못했습니다. 화면을 새로 고친 뒤 다시 올리거나, 쪽마다 그림 파일(JPG)로 저장해 올려 주세요'}); })
+        .then(function(){ working=false; pump(); });
+      return; }
+    working=true; $('busy').textContent='읽는 중… '+f.name+' (남은 것 '+queue.length+'장)';
+    setTimeout(function(){
+      readOne(f).then(function(o){
+        if(!o.ok){ fails.push({name:f.name,why:WHY[o.why]||'읽지 못했습니다'}); return; }
+        var r=o.r, s={id:++seq,no:r.no,form:r.form,round:r.round,items:r.items.map(function(it){ return {no:it.no,m:it.m.slice(),z:it.z,weak:it.weak,pts:it.pts.map(function(p){return [p[0]*o.k,p[1]*o.k]})}; }),rr:r.r*o.k,corners:r.corners.map(function(p){return [p[0]*o.k,p[1]*o.k]}),blob:o.blob,pw:o.pw,ph:o.ph,file:f.name,ok:false};
+        if(s.no){ var i=sheets.findIndex(function(x){return x.no===s.no&&x.round===s.round}); if(i>=0){ if(selKey===sheets[i].id) selKey=s.id; sheets.splice(i,1); } }
+        sheets.push(s); if(selKey===null) selKey=s.id;
+      }).catch(function(){ fails.push({name:f.name,why:'파일을 열지 못했습니다'}); }).then(function(){ working=false; render(); pump(); });
+    },30);
+  }
+  function isPdf(f){ return f.type==='application/pdf'||/\.pdf$/i.test(f.name); }
+  function take(list){ var arr=Array.prototype.slice.call(list).filter(function(f){ return isPdf(f)||/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(f.name); }); if(!arr.length){ say('사진(JPG·PNG)이나 스캔 파일(PDF)만 올릴 수 있습니다.',true); return; } queue=queue.concat(arr.map(function(f){ return isPdf(f)?{name:f.name,pdf:f}:{name:f.name,get:function(){ return decode(f); }}; })); pump(); }
+  var drawTok=0;
+  function draw(s){
+    var cv=$('photo'), ctx=cv.getContext('2d'), tok=++drawTok;
+    if(!s){ ctx.clearRect(0,0,cv.width,cv.height); return; }
+    var c=s.corners, ang=Math.atan2(c[1][1]-c[0][1],c[1][0]-c[0][0]), q=((Math.round(ang/(Math.PI/2))%4)+4)%4, sw=(q%2)?s.ph:s.pw, sh=(q%2)?s.pw:s.ph;
+    function paint(bmp){
+      if(tok!==drawTok) return; cv.width=sw; cv.height=sh; ctx.save();
+      if(q===1){ ctx.translate(0,sh); ctx.rotate(-Math.PI/2); } else if(q===2){ ctx.translate(sw,sh); ctx.rotate(Math.PI); } else if(q===3){ ctx.translate(sw,0); ctx.rotate(Math.PI/2); }
+      if(bmp) ctx.drawImage(bmp,0,0,s.pw,s.ph); else { ctx.fillStyle='#fff'; ctx.fillRect(0,0,s.pw,s.ph); }
+      ctx.lineWidth=Math.max(2,s.rr*0.45);
+      s.items.forEach(function(it){ for(var b=0;b<4;b++){ var on=b<3?it.m[b]:it.z; if(!on&&!it.weak) continue; if(!on) continue; ctx.strokeStyle=b===3?'#d1352b':(it.weak?'#e08a00':'#12a150'); ctx.beginPath(); ctx.arc(it.pts[b][0],it.pts[b][1],s.rr*2.1,0,Math.PI*2); ctx.stroke(); } });
+      ctx.restore(); if(bmp&&bmp.close) bmp.close();
+    }
+    decode(s.blob).then(paint).catch(function(){ paint(null); });
+  }
+  function tog(label,on,z,fn){ var b=document.createElement('button'); b.type='button'; b.className='tg'+(z?' z':''); b.textContent=label; b.setAttribute('aria-pressed',on?'true':'false'); b.addEventListener('click',fn); return b; }
+  function renderItems(s){
+    var tb=$('items'); tb.textContent=''; if(!s) return; var F=L.forms[String(s.form)];
+    s.items.forEach(function(it,i){
+      var tr=document.createElement('tr'); if(rowFlag(it)) tr.className='flag';
+      var td=document.createElement('td'); td.textContent=it.no; tr.appendChild(td);
+      td=document.createElement('td'); td.className='tp'; td.textContent=F.topics[i][1]; tr.appendChild(td);
+      [0,1,2].forEach(function(b){ td=document.createElement('td'); td.appendChild(tog(['①','②','③'][b],it.m[b],false,function(){ it.m[b]=!it.m[b]; if(it.m[b]) it.z=false; it.weak=false; s.ok=false; render(); })); tr.appendChild(td); });
+      td=document.createElement('td'); td.appendChild(tog('틀림',it.z,true,function(){ it.z=!it.z; if(it.z) it.m=[false,false,false]; it.weak=false; s.ok=false; render(); })); tr.appendChild(td);
+      td=document.createElement('td'); var v=val(it);
+      if(rowFlag(it)){ var ch=document.createElement('button'); ch.type='button'; ch.className='chip wn'; ch.textContent=(v===null?'-':v)+' · 맞음'; ch.title='읽은 값이 맞으면 누릅니다'; ch.addEventListener('click',function(){ if(it.z&&(it.m[0]||it.m[1]||it.m[2])) it.z=false; it.weak=false; render(); }); td.appendChild(ch); } else td.textContent=v===null?'-':v;
+      tr.appendChild(td); tb.appendChild(tr);
+    });
+  }
+  function render(){
+    var list=sorted(), tb=$('rows'); tb.textContent='';
+    if(!list.some(function(s){return s.id===selKey})) selKey=list.length?list[0].id:null;
+    var flags=0,done=0;
+    if(!list.length){ var tr0=document.createElement('tr'),td0=document.createElement('td'); td0.colSpan=4; td0.className='muted'; td0.textContent='아직 읽은 진단지가 없습니다.'; tr0.appendChild(td0); tb.appendChild(tr0); }
+    list.forEach(function(s){
+      var st=stats(s), tr=document.createElement('tr'); tr.dataset.k=s.id; if(s.id===selKey) tr.className='sel'; flags+=st.flag; if(s.ok) done++;
+      [s.no?s.no+'번':'번호 없음', s.form+'학년용', st.done?(st.pass+' / '+st.done):'표시 없음'].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.appendChild(td); });
+      var td=document.createElement('td'),ch=document.createElement('span'); ch.className='chip '+(!s.no?'bd':st.flag?'wn':s.ok?'ok':'wn'); ch.textContent=!s.no?'번호 필요':st.flag?('확인 '+st.flag+'줄'):s.ok?'완료':'확인 전'; td.appendChild(ch); tr.appendChild(td);
+      tr.addEventListener('click',function(){ selKey=s.id; render(); });
+      tb.appendChild(tr);
+    });
+    $('tSheets').textContent=list.length; $('tDone').textContent=done; $('tFlag').textContent=flags; $('tFail').textContent=fails.length;
+    var fb=$('failBox'); fb.textContent=''; fails.forEach(function(f){ var li=document.createElement('li'); li.textContent=f.name+': '+f.why; fb.appendChild(li); });
+    var s=cur(); $('dTitle').textContent=s?((s.no?s.no+'번':'번호 없음')+' · '+s.form+'학년용 · '+(L.round[String(s.round)]||(s.round+'회차'))):'진단지를 고르면 여기에 보입니다';
+    $('okBtn').disabled=!s||!s.no; $('okBtn').textContent=s&&s.ok?'확인 완료됨':'확인 완료';
+    $('noBox').hidden=!(s&&!s.no); $('dlXlsx').disabled=!list.some(function(x){return x.no});
+    renderItems(s); draw(s); if(!db) renderMissing();
+    $('paper').innerHTML=(s&&s.no)?repOf(recOfSheet(s)):'<p style="text-align:center;color:#666;margin:30px 0">'+(s?'학생 번호를 넣으면 보고서가 보입니다.':'진단지를 읽으면 그 학생의 수리력 결과보고서가 여기에 보입니다.')+'</p>';
+    var any=list.some(function(x){return x.no}); $('dlOne').disabled=!(s&&s.no); $('dlRep').disabled=!any; $('dlZip').disabled=!any;
+  }
+  function step(d){ var list=sorted(),i=list.findIndex(function(s){return s.id===selKey}); if(!list.length) return; i=Math.min(list.length-1,Math.max(0,i+d)); selKey=list[i].id; render(); }
+  // ---- 함께 보는 기록 (db): 문서 하나 = 학생 한 명의 한 회차
+  var db=null, remote=[], pendingDel=null;
+  function enc(s){ return s.items.map(function(it){ var v=val(it); return v===null?'-':String(v); }).join(''); }
+  function encD(s){ return s.items.map(function(it){ return val(it)===null?'---':[0,1,2].map(function(j){return it.m[j]?'o':'x'}).join(''); }).join(','); }
+  function docId(round,no){ return 'r'+round+'_n'+no; }
+  function push(s){
+    if(!db||!s.no) return Promise.resolve(false);
+    var t=new Date();
+    return db.doc('results/'+docId(s.round,s.no)).set({no:s.no,form:s.form,round:s.round,v:enc(s),d:encD(s),at:t.toISOString()}).then(function(){ s.saved=true; return true; });
+  }
+  function rstat(r){ var done=0,pass=0; String(r.v||'').split('').forEach(function(ch){ if(ch!=='-'){ done++; if(ch==='3') pass++; } }); return {done:done,pass:pass}; }
+  function renderAll(){
+    renderMissing();
+    var tb=$('allRows'); tb.textContent=''; var list=remote.slice().sort(function(a,b){ return (a.round-b.round)||(a.no-b.no); });
+    $('allCount').textContent=db?('· 기록된 학생 '+list.length+'명'):''; $('dlAll').disabled=!list.length; $('dlAllRep').disabled=!list.length;
+    if(!list.length){ var tr0=document.createElement('tr'),td0=document.createElement('td'); td0.colSpan=7; td0.className='muted'; td0.textContent=db?'아직 기록이 없습니다.':'이 화면에서는 함께 보는 기록을 쓸 수 없습니다. 읽은 결과는 「결과 엑셀로 받기」로 내려받아 주세요.'; tr0.appendChild(td0); tb.appendChild(tr0); return; }
+    list.forEach(function(r){
+      var st=rstat(r), tr=document.createElement('tr'), when=''; try{ var d=new Date(r.at); if(!isNaN(d)) when=(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }catch(e){}
+      var ro=roster[r.no], who=ro?((ro.school?ro.school+' ':'')+(ro.name||'')+(ro.coach?' · '+ro.coach:'')):'';
+      [r.no+'번', who, r.form+'학년용', L.round[String(r.round)]||(r.round+'회차'), st.done?(st.pass+' / '+st.done):'표시 없음', when].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.appendChild(td); });
+      var td=document.createElement('td'), b=document.createElement('button'); b.type='button'; var id=docId(r.round,r.no); b.textContent=pendingDel===id?'한 번 더 누르면 지웁니다':'지우기';
+      b.addEventListener('click',function(){ if(pendingDel!==id){ pendingDel=id; renderAll(); return; } pendingDel=null; db.doc('results/'+id).delete().then(function(){ say(r.no+'번 기록을 지웠습니다.'); }).catch(function(){ say('지우지 못했습니다. 기록을 고칠 수 있는 권한이 있는지 확인해 주세요.',true); renderAll(); }); });
+      td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+    });
+  }
+  // 번호표에 있는데 기록에 없는 학생을 코칭단별로
+  function today(){ var t=new Date(); return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2); }
+  function renderMissing(){
+    var keys=Object.keys(roster); if(!keys.length){ $('missWrap').hidden=true; return; }
+    var rounds=Object.keys(L.round).map(Number), rd=rounds.length?Math.max.apply(null,rounds):1, got={};
+    remote.forEach(function(r){ if(r.round===rd) got[r.no]=1; });
+    if(!db) sheets.forEach(function(x){ if(x.no&&x.round===rd) got[x.no]=1; });
+    var by={}, total=keys.length, miss=0, late=0, td0=today();
+    keys.forEach(function(k){ if(got[k]) return; var o=roster[k], c=o.coach||'(코칭단 없음)'; if(!by[c]) by[c]={late:[],wait:[]}; miss++; var isLate=o.date&&o.date<=td0; if(isLate) late++; (isLate?by[c].late:by[c].wait).push({no:Number(k),o:o}); });
+    $('missSum').textContent='번호표 '+total+'명 중 '+(total-miss)+'명 들어옴 · '+miss+'명 남음'+(miss?(' (검사일이 지난 학생 '+late+'명)'):'')+(db?'':' · 이 화면에서 읽은 것만 센 값입니다');
+    var tb=$('missRows'); tb.textContent=''; $('missWrap').hidden=!miss;
+    function label(x){ var d=x.o.date?(Number(x.o.date.slice(5,7))+'/'+Number(x.o.date.slice(8,10))+' '):''; return d+x.no+'번'+(x.o.name?' '+x.o.name:'')+(x.o.school?' ('+x.o.school+')':''); }
+    function srt(a,b){ return String(a.o.date).localeCompare(String(b.o.date))||a.no-b.no; }
+    Object.keys(by).sort(function(a,b){ return by[b].late.length-by[a].late.length||a.localeCompare(b); }).forEach(function(c){
+      var tr=document.createElement('tr'), g=by[c];
+      [[c,''],[(g.late.length+g.wait.length)+'명',''],[g.late.sort(srt).map(label).join(', ')||'-',g.late.length?'late':''],[g.wait.sort(srt).map(label).join(', ')||'-','']].forEach(function(v){ var td=document.createElement('td'); td.textContent=v[0]; if(v[1]) td.className=v[1]; tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+  }
+  function workbookAll(){
+    var t=new Date(), day=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
+    var hd=['번호','학년용','회차','판독일','통과 수','실시 수'], hd2=['번호','학년용','회차']; for(var i=1;i<=30;i++){ hd.push(String(i)); hd2.push(String(i)); }
+    var a=[hd], b=[hd2];
+    remote.slice().sort(function(x,y){ return (x.round-y.round)||(x.no-y.no); }).forEach(function(r){ var st=rstat(r), rn=L.round[String(r.round)]||r.round, row=[r.no,r.form,rn,String(r.at||'').slice(0,10),st.pass,st.done], row2=[r.no,r.form,rn], vs=String(r.v||''), ds=String(r.d||'').split(',');
+      for(var i=0;i<30;i++){ var ch=vs.charAt(i); row.push(ch===''||ch==='-'?null:Number(ch)); var dd=ds[i]; row2.push(!dd||dd==='---'?null:dd.replace(/o/g,'○').replace(/x/g,'×')); } a.push(row); b.push(row2); });
+    var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),'수리력 판독'); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(b),'문제별');
+    return {data:XLSX.write(wb,{type:'array',bookType:'xlsx'}),name:'수리력 판독 결과_전체_'+day+'.xlsx'};
+  }
+  function setLive(on,text){ var e=$('live'); e.className=on?'on':'off'; e.textContent=text; }
+  function localDb(){
+    var KEY='omr_results_v1', store={}, subs=[];
+    try{ store=JSON.parse(localStorage.getItem(KEY)||'{}')||{}; }catch(e){ store={}; }
+    function snap(){ return {docs:Object.keys(store).map(function(k){ return {id:k,exists:true,data:function(){ return store[k]; }}; })}; }
+    function flush(){ try{ localStorage.setItem(KEY,JSON.stringify(store)); }catch(e){ return false; } return true; }
+    function fire(){ var sn=snap(); subs.forEach(function(f){ f(sn); }); }
+    return { collection:function(){ return { onSnapshot:function(f){ subs.push(f); setTimeout(function(){ f(snap()); },0); return function(){}; } }; },
+      doc:function(path){ var id=path.split('/').pop(); return { set:function(o){ store[id]=JSON.parse(JSON.stringify(o)); var ok=flush(); fire(); return ok?Promise.resolve():Promise.reject(new Error('storage')); }, delete:function(){ delete store[id]; flush(); fire(); return Promise.resolve(); } }; } };
+  }
+  function connect(){
+    if(STANDALONE){ db=localDb(); $('allHow').textContent='기록은 이 컴퓨터의 이 브라우저에만 저장됩니다. 다른 컴퓨터에서 이어 하려면 엑셀로 받아 옮겨 주세요.'; db.collection('results').onSnapshot(function(snap){ var rows=[]; snap.docs.forEach(function(x){ var o=x.data(); if(o&&Number(o.no)>0) rows.push({no:Number(o.no),form:Number(o.form),round:Number(o.round),v:String(o.v||''),d:String(o.d||''),at:String(o.at||'')}); }); remote=rows; setLive(true,'이 브라우저에 저장됨'); renderAll(); }); return; }
+    var timer=setTimeout(function(){ if(!db){ setLive(false,'연결되지 않음'); renderAll(); } },10000);
+    window.claude.use('db').then(function(d){
+      if(!d){ clearTimeout(timer); setLive(false,'함께 보는 기록 없음'); renderAll(); return; }
+      db=d; var first=true;
+      try{ db.collection('results').onSnapshot(function(snap){ clearTimeout(timer); var rows=[]; (snap.docs||[]).forEach(function(x){ var o=x.data(); if(o&&Number(o.no)>0) rows.push({no:Number(o.no),form:Number(o.form),round:Number(o.round),v:String(o.v||''),d:String(o.d||''),at:String(o.at||'')}); }); remote=rows; setLive(true,'실시간 연결됨'); renderAll(); first=false; }, function(){ clearTimeout(timer); setLive(false,'기록을 불러오지 못함'); renderAll(); }); }
+      catch(e){ clearTimeout(timer); setLive(false,'기록을 불러오지 못함'); renderAll(); }
+    }).catch(function(){ clearTimeout(timer); setLive(false,'함께 보는 기록 없음'); renderAll(); });
+  }
+  function recOfSheet(s){ return {no:s.no,form:s.form,round:s.round,v:s.items.map(val),d:s.items.map(function(it){ return val(it)===null?'':[0,1,2].map(function(j){return it.m[j]?'○':'×'}).join(''); })}; }
+  function recOfRemote(r){ var vs=String(r.v||''), ds=String(r.d||'').split(','), v=[], d=[]; for(var i=0;i<vs.length;i++){ var ch=vs.charAt(i); v.push(ch==='-'?null:Number(ch)); var dd=ds[i]; d.push(!dd||dd==='---'?'':dd.replace(/o/g,'○').replace(/x/g,'×')); } return {no:r.no,form:r.form,round:r.round,v:v,d:d}; }
+  function repOf(rec){ var F=L.forms[String(rec.form)]; if(!F) return ''; return repHtml(rec,F.topics,roster[rec.no],L.round[String(rec.round)]||(rec.round+'회차')); }
+  function range(list){ if(!list.length) return ''; var a=list[0].no,b=list[list.length-1].no; return a===b?repNo(a):(('00'+a).slice(-3)+'-'+repNo(b)); }
+  var zipReady=null;
+  function ensureZip(){ if(window.JSZip) return Promise.resolve(window.JSZip); if(!zipReady) zipReady=addScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js').then(function(){ if(!window.JSZip) throw new Error('zip'); return window.JSZip; }).catch(function(e){ zipReady=null; throw e; }); return zipReady; }
+  function workbook(){
+    var list=sorted().filter(function(s){return s.no}), t=new Date(), day=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
+    var hd=['번호','학년용','회차','판독일','통과 수','실시 수'], hd2=['번호','학년용','회차']; for(var i=1;i<=30;i++){ hd.push(String(i)); hd2.push(String(i)); }
+    var a=[hd], b=[hd2];
+    list.forEach(function(s){ var st=stats(s), row=[s.no,s.form,L.round[String(s.round)]||s.round,day,st.pass,st.done], row2=[s.no,s.form,L.round[String(s.round)]||s.round]; for(var i=0;i<30;i++){ var it=s.items[i]; if(!it){ row.push(null); row2.push(null); continue; } var v=val(it); row.push(v); row2.push(v===null?null:[0,1,2].map(function(j){return it.m[j]?'○':'×'}).join('')); } a.push(row); b.push(row2); });
+    var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),'수리력 판독'); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(b),'문제별');
+    return {data:XLSX.write(wb,{type:'array',bookType:'xlsx'}),name:'수리력 판독 결과_'+day+'.xlsx',n:list.length};
+  }
+  var STANDALONE=!(window.claude&&window.claude.use);
+  function saveLocal(filename,data){ try{ var type=/\.html$/i.test(filename)?'text/html;charset=utf-8':/\.zip$/i.test(filename)?'application/zip':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; var blob=data instanceof Blob?data:new Blob([data],{type:type}), u=URL.createObjectURL(blob), a=document.createElement('a'); a.href=u; a.download=filename; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(u); a.remove(); },2000); say(filename+' 파일을 내려받았습니다.'); }catch(e){ say('파일을 저장하지 못했습니다. 다시 눌러 주세요.',true); } }
+  function save(filename,data){
+    if(STANDALONE){ saveLocal(filename,data); return; }
+    if(!downloads){ say('이 화면에서는 파일을 저장할 수 없습니다. claude.ai에서 이 페이지를 직접 열어 주세요.',true); return; }
+    downloads.save({filename:filename,data:data}).then(function(){ say(filename+' 파일을 저장했습니다.'); }).catch(function(e){ var c=e&&e.code; say(c==='declined'?'저장을 취소했습니다.':c==='rate_limited'?'저장 창이 이미 열려 있습니다. 잠시 뒤에 다시 눌러 주세요.':(c==='rejected_extension'||c==='extension_not_enabled')?'이 화면에서는 이 형식의 파일을 저장할 수 없습니다. 다른 받기 단추를 써 주세요.':'파일을 저장하지 못했습니다. 다시 눌러 주세요.',true); });
+  }
+  $('pickBtn').addEventListener('click',function(){ $('fileInput').click(); });
+  ['fileInput'].forEach(function(id){ $(id).addEventListener('change',function(e){ take(e.target.files); e.target.value=''; }); });
+  $('clearBtn').addEventListener('click',function(){ sheets=[]; fails=[]; queue=[]; selKey=null; render(); say('모두 지웠습니다.'); });
+  var dz=$('drop');
+  ['dragenter','dragover'].forEach(function(n){ dz.addEventListener(n,function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave','drop'].forEach(function(n){ dz.addEventListener(n,function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop',function(e){ if(e.dataTransfer&&e.dataTransfer.files) take(e.dataTransfer.files); });
+  $('prevBtn').addEventListener('click',function(){ step(-1); }); $('nextBtn').addEventListener('click',function(){ step(1); });
+  $('okBtn').addEventListener('click',function(){ var s=cur(); if(!s) return; var st=stats(s); if(st.flag){ say('노란 줄 '+st.flag+'개를 먼저 확인해 주세요. 읽은 값이 맞으면 맞은 수 칸의 「맞음」을 누릅니다.',true); return; } s.ok=true; say((s.no||'')+'번 확인을 마쳤습니다.'); if(db){ push(s).then(function(ok){ if(ok) say(s.no+'번을 전체 기록에 올렸습니다.'); }).catch(function(){ say(s.no+'번을 전체 기록에 올리지 못했습니다. 기록할 수 있는 권한으로 공유받았는지 확인하고, 안 되면 「결과 엑셀로 받기」로 내려받아 주세요.',true); }); } var list=sorted(), nx=list.filter(function(x){return !x.ok})[0]; if(nx) selKey=nx.id; render(); });
+  $('noBtn').addEventListener('click',function(){ var s=cur(), n=parseInt($('noInput').value,10); if(!s||!(n>=1&&n<=511)){ say('학생 번호를 1~511 사이의 숫자로 넣어 주세요.',true); return; } var i=sheets.findIndex(function(x){return x!==s&&x.no===n&&x.round===s.round}); if(i>=0) sheets.splice(i,1); s.no=n; $('noInput').value=''; render(); });
+  $('dlXlsx').addEventListener('click',function(){ try{ if(typeof XLSX==='undefined') throw new Error('x'); var w=workbook(); var un=sheets.filter(function(s){return s.no&&!s.ok}).length; save(w.name,w.data); if(un) say('확인 전인 진단지 '+un+'장도 읽은 값 그대로 들어갔습니다.',true); }catch(e){ say('엑셀 파일을 만들지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.',true); } });
+  $('dlAll').addEventListener('click',function(){ try{ if(typeof XLSX==='undefined') throw new Error('x'); var w=workbookAll(); save(w.name,w.data); }catch(e){ say('엑셀 파일을 만들지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.',true); } });
+  function importRows(a,b){
+    var inv={}; Object.keys(L.round).forEach(function(k){ inv[L.round[k]]=Number(k); }); var dmap={}, out=[];
+    (b||[]).slice(1).forEach(function(row){ if(!row) return; var no=Number(row[0]); if(no>0) dmap[no+'|'+row[2]]=row.slice(3,33); });
+    (a||[]).slice(1).forEach(function(row){ if(!row) return; var no=Number(row[0]), form=Number(row[1]); if(!(no>0)||!L.forms[String(form)]) return; var rd=inv[String(row[2])]||Number(row[2])||1, n=L.forms[String(form)].rows.length, v='', d=[], dd=dmap[no+'|'+row[2]]||[];
+      for(var i=0;i<n;i++){ var x=row[6+i]; var ok=(x===0||x===1||x===2||x===3); v+=ok?String(x):'-'; var t=dd[i]; d.push(ok?(t?String(t).replace(/○/g,'o').replace(/×/g,'x'):(x===3?'ooo':x===0?'xxx':'???')):'---'); }
+      out.push({no:no,form:form,round:rd,v:v,d:d.join(','),at:(row[3]?String(row[3]):today())}); });
+    return out;
+  }
+  $('impBtn').addEventListener('click',function(){ $('impInput').click(); });
+  $('impInput').addEventListener('change',function(e){ var f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return; if(!db){ say('이 화면에서는 기록을 저장할 수 없습니다.',true); return; } var rd=new FileReader(); rd.onload=function(){ try{ var wb=XLSX.read(new Uint8Array(rd.result),{type:'array'}); if(!wb.Sheets['수리력 판독']) throw new Error('x'); var J=function(n){ return wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null}):[]; }, rows=importRows(J('수리력 판독'),J('문제별')); if(!rows.length) throw new Error('x'); var chain=Promise.resolve(); rows.forEach(function(r){ chain=chain.then(function(){ return db.doc('results/'+docId(r.round,r.no)).set(r); }); }); chain.then(function(){ say('기록 '+rows.length+'명을 불러왔습니다.'); }).catch(function(){ say('기록을 저장하지 못했습니다.',true); }); }catch(err){ say('기록 파일을 읽지 못했습니다. 「전체 기록 엑셀로 받기」로 받은 파일을 올려 주세요.',true); } }; rd.readAsArrayBuffer(f); });
+  if(STANDALONE){ $('camBtn').hidden=false; $('camBtn').addEventListener('click',function(){ $('camInput').click(); }); $('camInput').addEventListener('change',function(e){ take(e.target.files); e.target.value=''; }); }
+  $('rosterBtn').addEventListener('click',function(){ $('rosterInput').click(); });
+  $('rosterInput').addEventListener('change',function(e){ var f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return; var rd=new FileReader(); rd.onload=function(){ try{ if(typeof XLSX==='undefined') throw new Error('x'); var wb=XLSX.read(new Uint8Array(rd.result),{type:'array'}), got=null; for(var i=0;i<wb.SheetNames.length&&!got;i++){ var o=rosterRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[i]],{header:1,raw:true,defval:null})); if(o&&o.n) got=o; } if(!got){ say('번호표를 읽지 못했습니다. 번호·학교·학년·반·성명 칸이 있는 엑셀 파일을 올려 주세요.',true); return; } Object.keys(got.map).forEach(function(k){ roster[k]=got.map[k]; }); rosterN=Object.keys(roster).length; $('rosterNote').textContent='학생 번호표 '+rosterN+'명을 읽었습니다. 보고서에 학교·학년·반·이름이 들어갑니다. 번호표는 이 브라우저 안에서만 쓰고 저장하거나 밖으로 보내지 않습니다.'; say('학생 번호표 '+got.n+'명을 읽었습니다.'); render(); renderAll(); }catch(err){ say('번호표를 읽지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.',true); } }; rd.readAsArrayBuffer(f); });
+  $('dlOne').addEventListener('click',function(){ var s=cur(); if(!s||!s.no) return; save(repNo(s.no)+'_수리력 결과보고서.html',repPrintable([repOf(recOfSheet(s))])); });
+  $('dlRep').addEventListener('click',function(){ var l=sorted().filter(function(x){return x.no}); if(!l.length) return; save('수리력 결과보고서_'+range(l)+'.html',repPrintable(l.map(function(x){return repOf(recOfSheet(x))}))); });
+  $('dlAllRep').addEventListener('click',function(){ var l=remote.slice().sort(function(a,b){return (a.round-b.round)||(a.no-b.no)}); if(!l.length) return; save('수리력 결과보고서_전체_'+range(l)+'.html',repPrintable(l.map(function(x){return repOf(recOfRemote(x))}))); });
+  $('dlZip').addEventListener('click',function(){ var l=sorted().filter(function(x){return x.no}); if(!l.length) return; say('묶음을 만드는 중입니다…'); ensureZip().then(function(JSZip){ var z=new JSZip(); l.forEach(function(x){ z.file(repNo(x.no)+'_수리력 결과보고서.html',repPrintable([repOf(recOfSheet(x))])); if(x.blob) z.file(repNo(x.no)+'_진단지.jpg',x.blob); }); return z.generateAsync({type:'uint8array'}); }).then(function(data){ save('수리력 진단_번호별_'+range(l)+'.zip',data); }).catch(function(){ say('묶음을 만들지 못했습니다. 「보고서 인쇄용 파일 받기」를 써 주세요.',true); }); });
+  window.__omr={sheets:function(){return sheets},fails:function(){return fails},workbook:workbook,rep:function(){ var s=cur(); return s?repOf(recOfSheet(s)):''; },setRoster:function(m){ roster=m; render(); renderAll(); },importRows:importRows};
+  render(); renderAll(); connect();
+  if(window.claude&&window.claude.use) window.claude.use('downloads').then(function(d){ downloads=d; }).catch(function(){ downloads=null; });
+})();
+</script>
+</body>
+</html>
